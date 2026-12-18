@@ -272,11 +272,15 @@
 
     const list = document.createElement('ul');
     list.className = 'setup-list';
-    [
-      'config.js · GOOGLE_CLIENT_ID — Google OAuth 웹 클라이언트 ID',
-      'config.js · RELAY_BASE_URL — Render 에 올린 ai-office-relay 주소',
-      'Render 환경변수 — RELAY_SHARED_KEY, GOOGLE_CLIENT_ID, ALLOWED_EMAILS'
-    ].forEach((line) => {
+    const lines = [];
+    if (isPlaceholder(CLIENT_ID)) {
+      lines.push('config.js · GOOGLE_CLIENT_ID — Google OAuth 웹 클라이언트 ID');
+    }
+    if (isPlaceholder(RELAY)) {
+      lines.push('config.js · RELAY_BASE_URL — Render 에 올린 ai-office-relay 주소');
+    }
+    lines.push('Render 환경변수 — RELAY_SHARED_KEY, GOOGLE_CLIENT_ID, ALLOWED_EMAILS');
+    lines.forEach((line) => {
       const li = document.createElement('li');
       li.textContent = line;
       list.appendChild(li);

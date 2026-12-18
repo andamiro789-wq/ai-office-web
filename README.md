@@ -22,20 +22,20 @@
 
 ## 설정 (처음 한 번)
 
-`config.js` 에 **값 2개**만 채웁니다. 비밀값(공용 키 등)은 절대 이 저장소에 넣지 마세요.
+`config.js` 에 공개 값 2개가 들어갑니다. 비밀값(공용 키 등)은 절대 이 저장소에 넣지 마세요.
+
+- `GOOGLE_CLIENT_ID` — ✅ 채워 둠 (Google Cloud Console → OAuth 클라이언트 ID · 웹 애플리케이션)
+  승인된 JavaScript 원본: `https://andamiro789-wq.github.io`
+- `RELAY_BASE_URL` — ⏳ Render 배포 후 채움 (자리표시자 `https://YOUR-RELAY-SERVICE.onrender.com`)
 
 ```js
 window.AI_OFFICE_CONFIG = {
-  // Google Cloud Console → API 및 서비스 → 사용자 인증 정보 → OAuth 클라이언트 ID (웹 애플리케이션)
-  // 승인된 JavaScript 원본: https://andamiro789-wq.github.io
   GOOGLE_CLIENT_ID: "....apps.googleusercontent.com",
-
-  // Render 에 배포한 릴레이 주소 (끝에 / 없이)
   RELAY_BASE_URL: "https://<렌더 서비스>.onrender.com"
 };
 ```
 
-값을 채우기 전에는 로그인 화면에 설정 안내가 표시됩니다. 채우고 새로고침하면 Google 로그인 버튼이 나타납니다.
+값을 채우기 전에는 로그인 화면에 남은 설정 안내가 표시됩니다. 채우고 새로고침하면 Google 로그인 버튼이 나타납니다.
 
 ## 배포 · 주소
 
