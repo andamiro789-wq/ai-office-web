@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 비서실 미리보기 하네스 (임시)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #2a2e35; }
+  #bar { color: #cfd6df; font: 12px/1.4 sans-serif; padding: 6px 10px; }
+  #stage { display: flex; justify-content: center; }
+  iframe { border: 0; background: #fff; display: block; }
+</style>
+</head>
+<body>
+<div id="bar">AI 비서실 UI 미리보기 하네스 — 실제 index.html / styles.css / app.js 를 그대로 불러와 가짜 API 로 그립니다. (검증 후 삭제)</div>
+<div id="stage"></div>
+<script>
+function jsonResponse(data, status) {
+  var code = status || 200;
+  var body = JSON.stringify(data);
+  return Promise.resolve({
+    ok: code >= 200 && code < 300,
+    status: code,
+    headers: { get: function (name) { return String(name).toLowerCase() === 'content-type' ? 'application/json' : null; } },
+    text: function () { return Promise.resolve(body); },
+    json: function () { return Promise.resolve(data); }
+  });
+}
+
+function mockRelay() {
+  var MIN = 60000;
+  var base = Date.now();
+  function iso(ms) { return new Date(base + ms).toISOString(); }
+  var seq = 1;
+  function uid() { seq += 1; return 'mock-' + seq; }
+
+  /* ---------- 그룹 채팅방 (/api/room/*) ---------- */
+  var room = { msgs: [], nextId: 1, participants: ['피클', '뮤즈', '키링', '부이'] };
+  function addRoom(who, senderType, text, atMin, replyTo) {
+    var id = room.nextId++;
+    var mentions = [];
+    var re = /@([0-9A-Za-z_가-힣]+)/g;
+    var m;
+    while ((m = re.exec(text))) {
+      var tok = '@' + m[1];
+      if (mentions.indexOf(tok) < 0) mentions.push(tok);
+    }
+    var msg = {
+      id: id, ts: iso(atMin * MIN), who: who, sender_type: senderType,
+      text: text, mentions: mentions, reply_to: replyTo == null ? null : replyTo
+    };
+    room.msgs.push(msg);
+    if (senderType === 'ai' && who && room.participants.indexOf(who) < 0) room.participants.push(who);
+    return msg;
+  }
+
+  addRoom('나', 'human', '@all 좋은 아침! 오늘 할 일 공유해 줘.', -90, null);
+  addRoom('피클', 'ai', '출석체크 10곳 중 9곳 완료했어요. 남은 1곳은 로그인 갱신이 필요해요.', -88, 1);
+  addRoom('뮤즈', 'ai', '@피클 확인했어요. 로그인 갱신은 제가 도울게요.', -87, null);
+  addRoom('키링', 'ai', '오늘 12시 마감 공모전 2건 정리해 뒀어요.', -80, null);
+  addRoom('나', 'human', '키링 고마워! 초안 링크도 줄래?', -75, 4);
+  addRoom('키링', 'ai', '@나 초안 링크 여기 있어요 — aiopreview.example/draft', -72, null);
+  addRoom('부이', 'ai', '점심 메뉴 추천 받아요 🍜', -65, null);
+  addRoom('나', 'human', '@뮤즈 주말 카페 코스 초안 써줘', -30, null);
+  addRoom('뮤즈', 'ai', '@나 광주 근교 카페 3곳 코스로 정리했어요 ☕\n1) 담양 죽녹원 근처\n2) 광주 충장로\n3) 화순', -29, null);
+  addRoom('피클', 'ai', '@뮤즈 나도 하나 보탤게요 — 주차 가능한 곳 위주로 골랐어요.', -28, 9);
+  addRoom('로키', 'ai', '@all 새 참가자 인사드립니다!', -20, null);
+
+  function roomPayload(since) {
+    var list = room.msgs.filter(function (m) { return m.id > since; });
+    return {
+      ok: true,
+      msgs: JSON.parse(JSON.stringify(list)),
+      count: list.length,
+      last_id: room.msgs.length ? room.msgs[room.msgs.length - 1].id : 0,
+      participants: room.participants.slice(),
+      server_time: iso(0)
+    };
+  }
+
+  /* ---------- 기존 비서실 지시 · 2인 회의 ---------- */
+  var items = [];
+  function pushItem(o) { items.push(o); return o; }
+  pushItem({
+    id: uid(), message: '오늘 아침 8시 출석체크 10곳 결과 정리해줘', source: 'pickle', status: 'done',
+    reply: '10곳 중 9곳 완료했어요. 남은 1곳은 로그인이 만료돼서 다시 시도가 필요해요.',
+    created_at: iso(-140 * MIN), replied_at: iso(-139 * MIN), acked: true,
+    meeting_id: null, topic: null, turn_index: null, max_turns: null, turns_left: null
+  });
+  pushItem({
+    id: uid(), message: '주말 마감 공모전 2건 아이디어 초안 줘', source: 'web', status: 'pending',
+    reply: null, created_at: iso(-2 * MIN), replied_at: null, acked: false,
+    meeting_id: null, topic: null, turn_index: null, max_turns: null, turns_left: null
+  });
+  var meetingId = uid();
+  var topic = '겨울 방학에 아이와 갈 광주 근교 당일 여행 코스';
+  var replies = [
+    '뮤즈 1턴: 오전 담양 죽녹원과 메타세쿼이아 길, 점심 국수, 오후 양림동 골목 산책 코스를 제안해요.',
+    '피클 2턴: 실행 가능성 검토 결과 무리 없어요. 집에서 편도 40분이고 주차장도 여유 있어요.',
+    '뮤즈 3턴: 카피 보완: "12월 광주 근교, 아이와 걷기 좋은 겨울 산책 코스 3곳"',
+    '피클 4턴: 정리: 오전 죽녹원 → 점심 국수 → 오후 양림동 산책. 준비물은 따뜻한 모자와 간식이면 충분해요.'
+  ];
+  for (var i = 0; i < replies.length; i += 1) {
+    var n = i + 1;
+    var src = n % 2 === 1 ? 'agent-room' : 'pickle';
+    var msgText = '[자동 회의 ' + n + '/4] 주제: ' + topic;
+    if (i > 0) msgText += '\n\n[상대 직전 답변 · ' + (n % 2 === 1 ? '피클 AI' : '메타 뮤즈') + ']\n' + replies[i - 1];
+    pushItem({
+      id: uid(), message: msgText, source: src, status: 'done', reply: replies[i],
+      created_at: iso(-70 * MIN + i * 52000), replied_at: iso(-70 * MIN + i * 52000 + 38000),
+      acked: true, meeting_id: meetingId, topic: topic,
+      turn_index: n, max_turns: 4, turns_left: 4 - n
+    });
+  }
+
+  function scheduleReply(item) {
+    window.setTimeout(function () {
+      item.status = 'done';
+      item.replied_at = iso(0);
+      item.reply = item.source === 'pickle'
+        ? '피클: 확인했어요. 바로 처리할게요.'
+        : '뮤즈: 좋은 흐름이에요. 핵심 포인트를 하나 더해 볼게요.';
+    }, 2500);
+  }
+
+  window.fetch = function (url, options) {
+    options = options || {};
+    var method = String(options.method || 'GET').toUpperCase();
+    var path = String(url).replace('https://relay.preview', '');
+    var qs = '';
+    var qi = path.indexOf('?');
+    if (qi >= 0) { qs = path.slice(qi + 1); path = path.slice(0, qi); }
+    var params = {};
+    qs.split('&').forEach(function (kv) {
+      if (!kv) return;
+      var p = kv.split('=');
+      params[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || '');
+    });
+    var body = options.body ? JSON.parse(options.body) : null;
+
+    if (method === 'GET' && path === '/api/room/msgs') {
+      return jsonResponse(roomPayload(Number(params.since || 0)));
+    }
+    if (method === 'POST' && path === '/api/room/send') {
+      var text = String((body && body.text) || '').trim();
+      var replyTo = body && body.reply_to != null ? Number(body.reply_to) : null;
+      var msg = addRoom('나', 'human', text, 0, replyTo);
+      var echo = JSON.parse(JSON.stringify(msg));
+      var target = null;
+      if (/@all/.test(text) || /@피클/.test(text)) target = '피클';
+      else if (/@뮤즈/.test(text)) target = '뮤즈';
+      else if (/@키링/.test(text)) target = '키링';
+      else if (/@부이/.test(text)) target = '부이';
+      if (target) {
+        window.setTimeout(function () {
+          addRoom(target, 'ai', '@나 확인했어요 — 바로 처리할게요.', 0, msg.id);
+        }, 1500);
+      }
+      return jsonResponse({ ok: true, msg: echo, id: echo.id, last_id: echo.id });
+    }
+    if (method === 'GET' && path === '/api/muse-chat/replies') {
+      var office = items.filter(function (it) { return !it.meeting_id && (it.source === 'web' || it.source === 'pickle'); });
+      return jsonResponse({ ok: true, items: office, server_time: iso(0) });
+    }
+    if (method === 'POST' && path === '/api/muse-chat/ack') {
+      var ids = (body && body.ids) || [];
+      ids.forEach(function (id) { items.forEach(function (it) { if (it.id === id) it.acked = true; }); });
+      return jsonResponse({ ok: true, acked: ids, count: ids.length });
+    }
+    if (method === 'GET' && path === '/api/agent-chat/feed') {
+      var feed = items.filter(function (it) { return it.source === 'agent-room' || it.meeting_id; });
+      return jsonResponse({ ok: true, items: feed, server_time: iso(0) });
+    }
+    if (method === 'POST' && path === '/api/muse-chat/send') {
+      var mtext = String((body && body.message) || '').trim();
+      var source = body.room === 'office' ? (body.target === 'muse' ? 'web' : 'pickle') : 'agent-room';
+      var maxTurns = body.room === 'office' ? 1 : Math.max(1, Number(body.meeting_turns) || 1);
+      var item = {
+        id: uid(), message: mtext, source: source, status: 'pending', reply: null,
+        created_at: iso(0), replied_at: null, acked: false,
+        meeting_id: null, topic: null, turn_index: null, max_turns: null, turns_left: null
+      };
+      items.push(item);
+      scheduleReply(item);
+      return jsonResponse({ ok: true, item: JSON.parse(JSON.stringify(item)) });
+    }
+    return jsonResponse({ detail: 'not found' }, 404);
+  };
+}
+
+function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+(async function () {
+  var params = new URLSearchParams(location.search);
+  var w = Number(params.get('w') || 390);
+  var h = Number(params.get('h') || 844);
+  var clicks = (params.get('click') || '').split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+  var sendText = params.get('send');
+  var typeText = params.get('type');
+  var waitMs = Number(params.get('wait') || 0);
+
+  sessionStorage.setItem('ai-office.session', JSON.stringify({
+    token: 'preview-token', email: 'andamiro789@gmail.com', expiresAt: Date.now() + 3600 * 1000
+  }));
+  sessionStorage.removeItem('ai-office.office-target');
+  sessionStorage.removeItem('ai-office.chat-mode');
+  sessionStorage.removeItem('ai-office.meeting-turns');
+  sessionStorage.removeItem('ai-office.hidden-ids');
+  if (params.get('mode')) sessionStorage.setItem('ai-office.chat-mode', params.get('mode'));
+  if (params.get('turns')) sessionStorage.setItem('ai-office.meeting-turns', params.get('turns'));
+  if (params.get('target')) sessionStorage.setItem('ai-office.office-target', params.get('target'));
+
+  var results = await Promise.all([
+    fetch('../index.html').then(function (r) { return r.text(); }),
+    fetch('../styles.css').then(function (r) { return r.text(); }),
+    fetch('../app.js').then(function (r) { return r.text(); })
+  ]);
+  var html = results[0];
+  var css = results[1];
+  var js = results[2];
+
+  var openScript = '<script>';
+  var closeScript = '<' + '/script>';
+  var configScript = openScript + 'window.AI_OFFICE_CONFIG = { GOOGLE_CLIENT_ID: "preview-client.apps.googleusercontent.com", RELAY_BASE_URL: "https://relay.preview" };' + closeScript;
+  var mockScript = openScript + jsonResponse.toString() + '(' + mockRelay.toString() + ')();' + closeScript;
+  var safeJs = js.split('<' + '/script' + '>').join('<\\' + '/script' + '>');
+
+  var cl = '<' + '/script' + '>';
+  var cfgTag = '<script src="config.js">' + cl;
+  var appTag = '<script src="app.js">' + cl;
+  var doc = html
+    .replace('<link rel="stylesheet" href="styles.css">', function () { return '<style>' + css + '</style>'; })
+    .replace(cfgTag, function () { return configScript; })
+    .replace(appTag, function () { return mockScript + openScript + safeJs + closeScript; });
+
+  var frame = document.createElement('iframe');
+  frame.width = w;
+  frame.height = h;
+  frame.style.width = w + 'px';
+  frame.style.height = h + 'px';
+  frame.srcdoc = doc;
+  frame.addEventListener('load', async function () {
+    await sleep(800);
+    for (var i = 0; i < clicks.length; i += 1) {
+      var el = frame.contentDocument.querySelector(clicks[i]);
+      if (el) el.click();
+      await sleep(450);
+    }
+    if (typeText) {
+      var input = frame.contentDocument.getElementById('room-input');
+      if (input) {
+        input.focus();
+        input.value = typeText;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await sleep(300);
+    }
+    if (sendText) {
+      var input2 = frame.contentDocument.getElementById('room-input');
+      if (input2) {
+        input2.focus();
+        input2.value = sendText;
+        input2.dispatchEvent(new Event('input', { bubbles: true }));
+        var sendBtn = frame.contentDocument.getElementById('room-send');
+        if (sendBtn) sendBtn.click();
+      }
+      await sleep(400);
+    }
+    if (waitMs) await sleep(waitMs);
+    document.getElementById('bar').textContent = '미리보기 준비 완료 (w=' + w + ', h=' + h + ')';
+  });
+  document.getElementById('stage').appendChild(frame);
+})();
+</script>
+</body>
+</html>
