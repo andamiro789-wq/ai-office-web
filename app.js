@@ -78,7 +78,8 @@
 
   function autoGrow(textarea) {
     textarea.style.height = 'auto';
-    textarea.style.height = Math.min(textarea.scrollHeight, 140) + 'px';
+    const border = textarea.offsetHeight - textarea.clientHeight; // 위아래 테두리 두께
+    textarea.style.height = Math.min(textarea.scrollHeight + border, 140) + 'px';
   }
 
   // ---------- 세션 (sessionStorage 전용) ----------
@@ -470,7 +471,7 @@
       btn.setAttribute('aria-checked', String(active));
     });
     $('office-input').placeholder =
-      state.target === 'muse' ? '메타 뮤즈에게 1회 질문을 입력하세요' : '피클 AI에게 지시할 내용을 입력하세요';
+      state.target === 'muse' ? '메타 뮤즈에게 질문할 내용' : '피클 AI에게 지시할 내용';
   }
 
   function isOfficeItem(item) {
@@ -630,13 +631,13 @@
     const input = $('chat-input');
     if (state.chatMode === 'single') {
       hint.textContent = '💬 1회 질문 · 메타 뮤즈가 한 번 답해요';
-      input.placeholder = '메타 뮤즈에게 1회 질문을 입력하세요';
+      input.placeholder = '메타 뮤즈에게 1회 질문';
     } else {
       const turns = state.meetingTurns;
       hint.textContent =
         turns === 4
-          ? '🤝 자동 회의 4턴 · 뮤즈 기획 → 피클 검토 → 뮤즈 보완 → 피클 정리'
-          : '🤝 자동 회의 ' + turns + '턴 · 뮤즈 → 피클 순서로 ' + turns + '턴 동안 주고받아요';
+          ? '🤝 자동 회의 4턴 · 뮤즈 → 피클 → 뮤즈 → 피클'
+          : '🤝 자동 회의 ' + turns + '턴 · 뮤즈 → 피클 순서로 번갈아 답해요';
       input.placeholder = turns + '턴 회의 주제를 입력하세요';
     }
   }

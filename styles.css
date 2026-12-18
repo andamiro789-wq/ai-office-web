@@ -505,16 +505,17 @@ button {
   min-width: 0;
   resize: none;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 20px;
   padding: 10px 14px;
   font: inherit;
   font-size: 14.5px;
   line-height: 1.45;
-  min-height: 42px;
+  min-height: 44px;
   max-height: 140px;
   background: #fafbfc;
   color: var(--text);
   outline: none;
+  overflow-y: auto;
 }
 
 .composer textarea:focus {
@@ -529,9 +530,9 @@ button {
 .send-btn {
   flex: 0 0 auto;
   border: none;
-  border-radius: 18px;
+  border-radius: 20px;
   padding: 0 16px;
-  height: 42px;
+  height: 44px;
   font-size: 14px;
   font-weight: 800;
   background: var(--brand);
