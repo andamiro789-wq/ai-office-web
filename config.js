@@ -8,5 +8,5 @@ window.AI_OFFICE_CONFIG = {
 
   // ② Render 에 배포한 ai-office-relay 주소 (끝에 / 없이) — Render 배포 후 이 자리표시자를 바꿔 주세요
   //    예: "https://ai-office-relay.onrender.com"
-  RELAY_BASE_URL: "https://YOUR-RELAY-SERVICE.onrender.com"
+  RELAY_BASE_URL: "https://ai-office-relay-h10k.onrender.com"
 };
