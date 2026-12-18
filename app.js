@@ -11,7 +11,8 @@
   const CLIENT_ID = String(cfg.GOOGLE_CLIENT_ID || '').trim();
 
   const OFFICE_POLL_MS = 25000; // 비서실 지시: 25초 폴링
-  const CHAT_POLL_MS = 28000;   // 에이전트 채팅방: 28초 피드 동기화
+  const CHAT_POLL_MS = 28000;   // 2인 자동 회의: 28초 피드 동기화
+  const ROOM_POLL_MS = 8000;    // 셋톡형 그룹 채팅방: 8초 증분 동기화
 
   const SESSION_KEY = 'ai-office.session';
   const OFFICE_TARGET_KEY = 'ai-office.office-target';
@@ -20,8 +21,28 @@
   const HIDDEN_IDS_KEY = 'ai-office.hidden-ids';
   const TURN_OPTIONS = [4, 6, 8];
 
+  // 참여자 이름별 색 테마 (who 자동 구분 · 모르는 이름은 파스텔 해시)
+  const ME_THEME = { emoji: '🙂', bg: '#FEE500', ink: '#191919', text: '#191919', solid: '#e6c800', avatar: '#ffe55c' };
+  const WHO_ALIASES = { '피클 ai': '피클', '피클ai': '피클', '피클_ai': '피클', '메타 뮤즈': '뮤즈', '메타뮤즈': '뮤즈' };
+  const WHO_THEMES = [
+    { name: '피클', emoji: '🥒', bg: '#e3f6ee', ink: '#0b6b4f', text: '#123c30', solid: '#14b885', avatar: '#bdebd9' },
+    { name: '뮤즈', emoji: '🎭', bg: '#efe9fb', ink: '#55389f', text: '#32265c', solid: '#7c5cd6', avatar: '#dacdf7' },
+    { name: '키링', emoji: '🔑', bg: '#e3f3fd', ink: '#0b5e8a', text: '#0f3b52', solid: '#38a4e8', avatar: '#bfe3fa' },
+    { name: '부이', emoji: '🎈', bg: '#ffeede', ink: '#9a4a0c', text: '#5a2f08', solid: '#f08a3c', avatar: '#ffd9b8' }
+  ];
+  const PASTEL_PALETTE = [
+    { bg: '#ffe4e6', ink: '#9f1d3b', text: '#5c1226', solid: '#e8608a', avatar: '#ffc9d4' },
+    { bg: '#dcfce7', ink: '#166534', text: '#0f3d22', solid: '#34b36b', avatar: '#b6f0cb' },
+    { bg: '#fef3c7', ink: '#854d0e', text: '#4d2f08', solid: '#d9a514', avatar: '#fde68a' },
+    { bg: '#e0f2fe', ink: '#075985', text: '#0c3a52', solid: '#2f9fe0', avatar: '#bae6fd' },
+    { bg: '#f3e8ff', ink: '#6b21a8', text: '#3b1160', solid: '#a855f7', avatar: '#e9d5ff' },
+    { bg: '#ccfbf1', ink: '#115e59', text: '#0b3d39', solid: '#14b8a6', avatar: '#99f6e4' }
+  ];
+  const DEFAULT_ROOM_PARTICIPANTS = ['피클', '뮤즈', '키링', '부이'];
+  const ROOM_PLACEHOLDER = '메시지 입력 · 말풍선 탭=인용 답장';
+
   const state = {
-    tab: 'office',
+    tab: 'room',
     target: 'pickle',
     chatMode: 'single', // 'single' | 'meeting'
     meetingTurns: 4,
@@ -33,10 +54,18 @@
     hiddenIds: new Set(),
     loadingOffice: false,
     loadingChat: false,
-    forceScroll: false
+    forceScroll: false,
+    // 셋톡형 그룹 채팅방
+    roomMsgs: [],
+    roomRenderedIds: new Set(),
+    roomLastId: 0,
+    roomParticipants: null,
+    roomQuote: null, // { id, who, text }
+    roomLoading: false,
+    roomEmptyShown: false
   };
 
-  const timers = { office: null, chat: null };
+  const timers = { room: null, office: null, chat: null };
   let gsiPromise = null;
   let gsiClientReady = false;
 
@@ -167,6 +196,10 @@
 
   // ---------- 화면 전환 ----------
   function stopTimers() {
+    if (timers.room) {
+      clearInterval(timers.room);
+      timers.room = null;
+    }
     if (timers.office) {
       clearInterval(timers.office);
       timers.office = null;
@@ -186,6 +219,16 @@
     state.officeSignature = '';
     state.chatItems = [];
     state.chatSignature = '';
+    state.roomMsgs = [];
+    state.roomRenderedIds = new Set();
+    state.roomLastId = 0;
+    state.roomParticipants = null;
+    state.roomQuote = null;
+    state.roomEmptyShown = false;
+    $('room-list').innerHTML = '';
+    $('room-presence').innerHTML = '';
+    $('room-presence').dataset.sig = '';
+    applyRoomQuoteUi();
     initLoginButton();
   }
 
@@ -201,7 +244,8 @@
     restoreSettings();
     applyTargetUi();
     applyChatModeUi();
-    switchTab('office');
+    renderPresence();
+    switchTab('room');
   }
 
   function restoreSettings() {
@@ -223,17 +267,22 @@
   }
 
   function switchTab(tab) {
-    if (tab !== 'office' && tab !== 'chat') return;
+    if (tab !== 'room' && tab !== 'office' && tab !== 'chat') return;
     state.tab = tab;
-    $('tab-office-btn').classList.toggle('active', tab === 'office');
-    $('tab-chat-btn').classList.toggle('active', tab === 'chat');
-    $('tab-office-btn').setAttribute('aria-selected', String(tab === 'office'));
-    $('tab-chat-btn').setAttribute('aria-selected', String(tab === 'chat'));
-    $('tab-office').hidden = tab !== 'office';
-    $('tab-chat').hidden = tab !== 'chat';
+    ['room', 'office', 'chat'].forEach((name) => {
+      const active = tab === name;
+      const btn = $('tab-' + name + '-btn');
+      const panel = $('tab-' + name);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+      panel.hidden = !active;
+    });
 
     stopTimers();
-    if (tab === 'office') {
+    if (tab === 'room') {
+      syncRoom();
+      timers.room = window.setInterval(syncRoom, ROOM_POLL_MS);
+    } else if (tab === 'office') {
       loadOffice();
       timers.office = window.setInterval(loadOffice, OFFICE_POLL_MS);
     } else {
@@ -463,7 +512,332 @@
     return row;
   }
 
-  // ---------- 탭 1: 비서실 지시 ----------
+  // ---------- 탭 1: 셋톡형 다인 그룹 채팅방 ----------
+  function normWho(who) {
+    return String(who || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/^@/, '');
+  }
+
+  function whoTheme(who, senderType) {
+    if (senderType === 'human') {
+      return Object.assign({ key: 'me' }, ME_THEME);
+    }
+    const raw = String(who || '').trim().replace(/^@/, '');
+    let key = normWho(raw);
+    key = WHO_ALIASES[key] || key;
+    for (const theme of WHO_THEMES) {
+      if (normWho(theme.name) === key) {
+        return Object.assign({ key: 'who-' + key }, theme, { name: raw || theme.name });
+      }
+    }
+    // 모르는 이름은 이름 해시로 파스텔 색을 자동 배정한다
+    let hash = 0;
+    for (const ch of key || 'ai') hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    const palette = PASTEL_PALETTE[hash % PASTEL_PALETTE.length];
+    return Object.assign({ key: 'who-custom', name: raw || 'AI', emoji: raw ? Array.from(raw)[0] : '✨' }, palette);
+  }
+
+  function applyWhoVars(el, theme) {
+    el.style.setProperty('--who-bg', theme.bg);
+    el.style.setProperty('--who-ink', theme.ink);
+    el.style.setProperty('--who-text', theme.text);
+    el.style.setProperty('--who-solid', theme.solid);
+    el.style.setProperty('--who-avatar', theme.avatar);
+  }
+
+  function excerpt(text, max) {
+    const flat = String(text || '').replace(/\s+/g, ' ').trim();
+    const chars = Array.from(flat);
+    return chars.length > max ? chars.slice(0, max).join('') + '…' : flat;
+  }
+
+  function renderPresence() {
+    const host = $('room-presence');
+    const agents =
+      state.roomParticipants && state.roomParticipants.length
+        ? state.roomParticipants
+        : DEFAULT_ROOM_PARTICIPANTS;
+    const names = ['나'].concat(agents);
+    const sig = JSON.stringify(names);
+    if (host.dataset.sig === sig && host.childElementCount) return;
+    host.dataset.sig = sig;
+    host.innerHTML = '';
+    names.forEach((name) => {
+      const theme = whoTheme(name, name === '나' ? 'human' : 'ai');
+      const chip = document.createElement('span');
+      chip.className = 'presence-chip';
+      applyWhoVars(chip, theme);
+      const dot = document.createElement('span');
+      dot.className = 'presence-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = theme.emoji || name.slice(0, 1);
+      const label = document.createElement('span');
+      label.textContent = name;
+      chip.append(dot, label);
+      host.appendChild(chip);
+    });
+  }
+
+  function roomRow(msg) {
+    const isMe = msg.sender_type === 'human';
+    const theme = whoTheme(msg.who, msg.sender_type);
+    const row = document.createElement('div');
+    row.className = 'room-row ' + (isMe ? 'me' : 'ai');
+    row.dataset.msgId = String(msg.id);
+    applyWhoVars(row, theme);
+
+    if (!isMe) {
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.setAttribute('aria-hidden', 'true');
+      avatar.textContent = theme.emoji || '✨';
+      row.appendChild(avatar);
+    }
+
+    const col = document.createElement('div');
+    col.className = 'bubble-col';
+
+    if (!isMe || (msg.who && msg.who !== '나')) {
+      const name = document.createElement('div');
+      name.className = 'bubble-name';
+      name.textContent = msg.who || (isMe ? '나' : 'AI');
+      col.appendChild(name);
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble room-bubble';
+    bubble.dataset.msgId = String(msg.id);
+    bubble.setAttribute('role', 'button');
+    bubble.tabIndex = 0;
+    bubble.title = '탭해서 인용 답장';
+    bubble.setAttribute('aria-label', (msg.who || 'AI') + '의 메시지에 인용 답장');
+
+    if (msg.reply_to != null) {
+      const quoted = state.roomMsgs.find((m) => Number(m.id) === Number(msg.reply_to));
+      const line = document.createElement('div');
+      line.className = 'quote-line';
+      line.textContent = quoted
+        ? '↳ ' + (quoted.who || 'AI') + ' · ' + excerpt(quoted.text, 46)
+        : '↳ 메시지 #' + msg.reply_to;
+      bubble.appendChild(line);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'bubble-text';
+    body.textContent = msg.text;
+    bubble.appendChild(body);
+    col.appendChild(bubble);
+
+    const meta = document.createElement('div');
+    meta.className = 'bubble-meta';
+    meta.textContent = timeLabel(msg.ts) + ' · ↳ 인용';
+    col.appendChild(meta);
+
+    row.appendChild(col);
+    return row;
+  }
+
+  function appendRoomMsgs(msgs, opts = {}) {
+    const list = $('room-list');
+    const fresh = (Array.isArray(msgs) ? msgs : [])
+      .filter((m) => m && Number.isFinite(Number(m.id)) && !state.roomRenderedIds.has(Number(m.id)))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    if (!fresh.length) return 0;
+
+    const nearBottom = isNearBottom(list);
+    const firstBatch = state.roomRenderedIds.size === 0;
+    const empty = list.querySelector('.empty-state');
+    if (empty) empty.remove();
+    state.roomEmptyShown = false;
+
+    const frag = document.createDocumentFragment();
+    fresh.forEach((msg) => {
+      const id = Number(msg.id);
+      state.roomRenderedIds.add(id);
+      state.roomMsgs.push(msg);
+      state.roomLastId = Math.max(state.roomLastId, id);
+      const row = roomRow(msg);
+      if (!firstBatch) row.classList.add('bubble-in');
+      frag.appendChild(row);
+    });
+    state.roomMsgs.sort((a, b) => Number(a.id) - Number(b.id));
+    list.appendChild(frag);
+    if (opts.scroll || firstBatch || nearBottom) scrollToBottom(list);
+    return fresh.length;
+  }
+
+  function resetRoomView() {
+    state.roomMsgs = [];
+    state.roomRenderedIds = new Set();
+    state.roomLastId = 0;
+    state.roomQuote = null;
+    state.roomEmptyShown = false;
+    $('room-list').innerHTML = '';
+    applyRoomQuoteUi();
+  }
+
+  function applyRoomQuoteUi() {
+    const bar = $('room-quote');
+    const q = state.roomQuote;
+    const input = $('room-input');
+    if (!q) {
+      bar.hidden = true;
+      $('room-quote-text').textContent = '';
+      input.placeholder = ROOM_PLACEHOLDER;
+    } else {
+      bar.hidden = false;
+      $('room-quote-text').textContent =
+        '↳ ' + (q.who || 'AI') + '에게 인용 답장 · “' + excerpt(q.text, 48) + '”';
+      input.placeholder = (q.who || 'AI') + '에게 답장';
+    }
+    document.querySelectorAll('#room-list .room-bubble').forEach((el) => {
+      el.classList.toggle('quoted', Boolean(q) && Number(el.dataset.msgId) === Number(q.id));
+    });
+  }
+
+  function setRoomQuote(msg) {
+    if (!msg) {
+      state.roomQuote = null;
+    } else if (state.roomQuote && Number(state.roomQuote.id) === Number(msg.id)) {
+      state.roomQuote = null; // 같은 말풍선을 다시 탭하면 취소
+    } else {
+      state.roomQuote = { id: Number(msg.id), who: msg.who || 'AI', text: msg.text || '' };
+    }
+    applyRoomQuoteUi();
+  }
+
+  function insertRoomMention(token) {
+    const input = $('room-input');
+    const value = input.value;
+    const start = typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+    const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : value.length;
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const prefix = before && !/\s$/.test(before) ? ' ' : '';
+    const insertion = prefix + token + ' ';
+    input.value = before + insertion + after;
+    const caret = before.length + insertion.length;
+    input.focus({ preventScroll: true });
+    try {
+      input.setSelectionRange(caret, caret);
+    } catch (err) {
+      /* 커서 위치를 못 옮겨도 입력값은 들어간다 */
+    }
+    autoGrow(input);
+  }
+
+  async function syncRoom() {
+    if (state.roomLoading) return;
+    state.roomLoading = true;
+    try {
+      const data = await api('/api/room/msgs?since=' + encodeURIComponent(String(state.roomLastId)));
+      if (Array.isArray(data.participants)) {
+        state.roomParticipants = data.participants;
+        renderPresence();
+      }
+      // 무료 인스턴스 재시작 등으로 서버 상태가 비었으면 처음부터 다시 받는다
+      if (typeof data.last_id === 'number' && data.last_id < state.roomLastId) {
+        resetRoomView();
+        state.roomLoading = false;
+        return syncRoom();
+      }
+      appendRoomMsgs(data.msgs || []);
+      if (typeof data.last_id === 'number' && data.last_id > state.roomLastId) {
+        state.roomLastId = data.last_id;
+      }
+      const list = $('room-list');
+      if (!state.roomMsgs.length && !list.childElementCount && !state.roomEmptyShown) {
+        list.appendChild(
+          emptyState(
+            '💬',
+            '아직 그룹 채팅이 없어요',
+            '아래에 첫 메시지를 보내 보세요. 멘션 칩으로 @all · @피클 을 바로 넣을 수 있어요.'
+          )
+        );
+        state.roomEmptyShown = true;
+      }
+      $('room-sync-info').textContent = '마지막 동기화 ' + clockLabel() + ' · 8초마다 새 메시지를 확인해요';
+      if ($('room-status').dataset.kind === 'error') {
+        $('room-status').textContent = '';
+        $('room-status').dataset.kind = '';
+      }
+    } catch (err) {
+      $('room-sync-info').textContent = err.message || '동기화하지 못했어요.';
+    } finally {
+      state.roomLoading = false;
+    }
+  }
+
+  function bindRoom() {
+    document.querySelectorAll('.mention-chip').forEach((chip) => {
+      const token = chip.dataset.mention || '';
+      const who = token.replace(/^@/, '');
+      if (who.toLowerCase() === 'all') {
+        chip.style.setProperty('--who-bg', '#eef4ff');
+        chip.style.setProperty('--who-solid', '#b9d2ff');
+        chip.style.setProperty('--who-ink', '#1d4ed8');
+      } else {
+        applyWhoVars(chip, whoTheme(who, 'ai'));
+      }
+      chip.addEventListener('click', () => insertRoomMention(token));
+    });
+
+    $('room-quote-cancel').addEventListener('click', () => setRoomQuote(null));
+
+    const input = $('room-input');
+    input.addEventListener('input', () => autoGrow(input));
+    bindEnterToSend(input, $('room-form'));
+
+    // 말풍선 클릭/탭 → 인용 답장 모드 (다시 탭하면 취소)
+    $('room-list').addEventListener('click', (event) => {
+      const bubble = event.target.closest('.room-bubble');
+      if (!bubble) return;
+      const id = Number(bubble.dataset.msgId);
+      const msg = state.roomMsgs.find((m) => Number(m.id) === id);
+      if (msg) setRoomQuote(msg);
+    });
+    $('room-list').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const bubble = event.target.closest('.room-bubble');
+      if (!bubble) return;
+      event.preventDefault();
+      const id = Number(bubble.dataset.msgId);
+      const msg = state.roomMsgs.find((m) => Number(m.id) === id);
+      if (msg) setRoomQuote(msg);
+    });
+
+    $('room-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      const sendBtn = $('room-send');
+      if (sendBtn.disabled) return;
+      sendBtn.disabled = true;
+      const quote = state.roomQuote;
+      try {
+        const data = await api('/api/room/send', {
+          method: 'POST',
+          body: { text: text, reply_to: quote ? quote.id : null }
+        });
+        input.value = '';
+        autoGrow(input);
+        if (data && data.msg) {
+          appendRoomMsgs([data.msg], { scroll: true });
+        }
+        setRoomQuote(null);
+        $('room-status').textContent = quote
+          ? quote.who + '에게 인용 답장을 보냈어요'
+          : '보냈어요 · 8초마다 새 메시지를 확인해요';
+        $('room-status').dataset.kind = 'done';
+      } catch (err) {
+        $('room-status').textContent = err.message || '보내지 못했어요.';
+        $('room-status').dataset.kind = 'error';
+      } finally {
+        sendBtn.disabled = false;
+      }
+    });
+  }
+
+  // ---------- 탭 2: 비서실 지시 ----------
   function applyTargetUi() {
     document.querySelectorAll('.target-btn').forEach((btn) => {
       const active = btn.dataset.target === state.target;
@@ -883,13 +1257,15 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
       if ($('main-screen').hidden) return;
-      if (state.tab === 'office') loadOffice();
+      if (state.tab === 'room') syncRoom();
+      else if (state.tab === 'office') loadOffice();
       else loadChatFeed();
     });
   }
 
   function init() {
     bindTabs();
+    bindRoom();
     bindOffice();
     bindChat();
     bindCommon();

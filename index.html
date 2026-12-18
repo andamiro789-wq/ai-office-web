@@ -36,12 +36,40 @@
       </header>
 
       <nav class="tabs" role="tablist" aria-label="비서실 메뉴">
-        <button id="tab-office-btn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="tab-office" data-tab="office">📋 비서실 지시</button>
-        <button id="tab-chat-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-chat" data-tab="chat">💬 에이전트 채팅방</button>
+        <button id="tab-room-btn" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="tab-room" data-tab="room">💬 그룹 채팅방</button>
+        <button id="tab-office-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-office" data-tab="office">📋 비서실 지시</button>
+        <button id="tab-chat-btn" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-chat" data-tab="chat">🤝 2인 회의</button>
       </nav>
 
-      <!-- 탭 1: 비서실 지시 -->
-      <main id="tab-office" class="tab-panel" role="tabpanel" aria-labelledby="tab-office-btn">
+      <!-- 탭 1: 셋톡형 다인 그룹 채팅방 -->
+      <main id="tab-room" class="tab-panel" role="tabpanel" aria-labelledby="tab-room-btn">
+        <div class="room-presence-bar">
+          <div id="room-presence" class="presence-list" aria-label="참여자"></div>
+          <p id="room-sync-info" class="sync-status room-sync-info">8초마다 새 메시지를 확인해요</p>
+        </div>
+        <div id="room-list" class="thread room-thread" aria-live="polite"></div>
+        <div class="composer-wrap">
+          <div class="mention-chips" role="group" aria-label="빠른 멘션">
+            <button type="button" class="mention-chip" data-mention="@all">@all</button>
+            <button type="button" class="mention-chip" data-mention="@피클">@피클</button>
+            <button type="button" class="mention-chip" data-mention="@뮤즈">@뮤즈</button>
+            <button type="button" class="mention-chip" data-mention="@키링">@키링</button>
+            <button type="button" class="mention-chip" data-mention="@부이">@부이</button>
+          </div>
+          <div id="room-quote" class="quote-preview" hidden>
+            <span id="room-quote-text" class="quote-preview-text"></span>
+            <button id="room-quote-cancel" class="ghost-btn small" type="button" aria-label="인용 답장 취소">✕ 취소</button>
+          </div>
+          <form id="room-form" class="composer" autocomplete="off">
+            <textarea id="room-input" rows="1" maxlength="8000" placeholder="메시지 입력 · 말풍선 탭=인용 답장" aria-label="그룹 채팅 입력"></textarea>
+            <button id="room-send" class="send-btn" type="submit">보내기</button>
+          </form>
+          <p id="room-status" class="sync-status chat-status" role="status"></p>
+        </div>
+      </main>
+
+      <!-- 탭 2: 비서실 지시 -->
+      <main id="tab-office" class="tab-panel" role="tabpanel" aria-labelledby="tab-office-btn" hidden>
         <div id="office-list" class="thread office-list" aria-live="polite"></div>
         <div class="composer-wrap">
           <p class="composer-hint">대상을 고르고 1회 질문을 보내요 · 답변은 25초마다 확인해요</p>
@@ -61,7 +89,7 @@
         </div>
       </main>
 
-      <!-- 탭 2: 에이전트 채팅방 -->
+      <!-- 탭 3: 2인 자동 회의 (에이전트 채팅방) -->
       <main id="tab-chat" class="tab-panel" role="tabpanel" aria-labelledby="tab-chat-btn" hidden>
         <div class="chat-toolbar">
           <span id="chat-sync-info" class="sync-status">28초마다 새 소식을 확인해요</span>
